@@ -11,6 +11,15 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      # os arquivos estão soltos na raiz: aqui organizamos nas pastas certas
+      - name: Organizar pastas
+        run: |
+          mkdir -p www/fonts assets/sprites
+          mv index.html manifest.json www/
+          mv *.woff2 www/fonts/
+          mv capi_*.png assets/sprites/
+          mv icon-*.png splash*.png assets/
+          ls -R www assets
       - run: npm ci
       - run: npx cap add android
       - run: npx capacitor-assets generate --android
