@@ -1,0 +1,8 @@
+{
+  "appId": "br.com.brintelligence.mundodocapi",
+  "appName": "Mundo do Capi",
+  "webDir": "www",
+  "backgroundColor": "#BFE8F2",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" }
+}
