@@ -964,7 +964,7 @@ button.stk { cursor: pointer; font: inherit; }
       <h3>Amigos do Capi</h3>
       <ul class="list" id="parentFriends"></ul>
       <h3>Diamantes 💎</h3>
-      <div class="note"><b>Demonstração:</b> nenhuma cobrança é feita nesta versão. Na versão das lojas, o pagamento passa pela Google Play / App Store (e Pix quando a loja permitir). Compras só acontecem aqui, na área dos pais.</div>
+      <div class="note" id="shopNote"></div>
       <div class="grid2" id="packShop"></div>
       <h3>Jogo completo 🗺️</h3>
       <div class="item plus"><div class="name">Pagamento único · <span id="fullPrice"></span> <span class="meta">(preço sugerido)</span></div>
@@ -2002,17 +2002,78 @@ button.stk { cursor: pointer; font: inherit; }
       var bg = document.createElement("div"); bg.className = "pg-bg";
       bg.innerHTML = '<div class="pg-card pw"><div style="font-size:2.4rem">🗺️🎮🤝</div><b>Jogo completo do Capi</b>' +
         '<ul class="perks"><li>🌳 Todos os 6 passeios pelo Brasil (Amazônia, Mata Atlântica, Caatinga, Pampa)</li><li>🪵 Mini-jogo Pulo do Capi e os próximos que chegarem</li><li>🤝 Amigos online: visitas e presentes</li><li>🚫 Sem anúncios, sempre</li></ul>' +
-        '<p class="meta">Pagamento único de ' + Monetization.PRICE_FULL + ' (preço sugerido). <b>Demonstração:</b> nada é cobrado nesta versão. Nas lojas, o pagamento é feito pela Google Play ou App Store.</p>' +
-        '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn ghost pw-no">Agora não</button><button class="btn ghost pw-restore">Restaurar compra</button><button class="btn gold pw-buy">Desbloquear (demonstração)</button></div></div>';
+        (Loja.nativa() ? '<p class="meta">Pagamento único de ' + Loja.preco("full", Monetization.PRICE_FULL) + ', feito com segurança pela Google Play. Sem assinatura.</p>'
+          : '<p class="meta">Pagamento único de ' + Monetization.PRICE_FULL + ' (preço sugerido). <b>Demonstração:</b> nada é cobrado nesta versão. Nas lojas, o pagamento é feito pela Google Play ou App Store.</p>') +
+        '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn ghost pw-no">Agora não</button><button class="btn ghost pw-restore">Restaurar compra</button><button class="btn gold pw-buy">' + (Loja.nativa() ? "Comprar" : "Desbloquear (demonstração)") + '</button></div></div>';
       document.body.appendChild(bg);
       bg.addEventListener("click", function (e) {
         e.stopPropagation(); var t = e.target;
         if (t === bg || t.classList.contains("pw-no")) return bg.remove();
-        if (t.classList.contains("pw-restore")) { bg.remove(); return toast("Nenhuma compra encontrada nesta demonstração."); }
-        if (t.classList.contains("pw-buy")) { bg.remove(); Monetization.unlockFull(feature); SFX.compra(); sparkle(16); toast("🎉 Jogo completo liberado! Obrigado."); }
+        if (t.classList.contains("pw-restore")) { bg.remove(); return Loja.restaurar() || toast("Nenhuma compra encontrada nesta demonstração."); }
+        if (t.classList.contains("pw-buy")) { bg.remove(); if (Loja.comprar("full")) return; Monetization.unlockFull(feature); SFX.compra(); sparkle(16); toast("🎉 Jogo completo liberado! Obrigado."); }
       });
     }
   };
+  /* ---------- LOJA: pagamento real pela Google Play (cordova-plugin-purchase) ----------
+     No navegador (sem o plugin) tudo continua em modo demonstração.
+     Eventos: loja:pronta {precos}, loja:compra {id}, loja:pendente {id}            */
+  var Loja = {
+    IDS: { full: "jogo_completo", p20: "diamantes_20", p70: "diamantes_70", p190: "diamantes_190" },
+    GEMS: { diamantes_20: 20, diamantes_70: 70, diamantes_190: 190 },
+    pronta: false, precos: {},
+    nativa: function () { var C = window.Capacitor; return !!(C && C.isNativePlatform && C.isNativePlatform() && window.CdvPurchase); },
+    preco: function (k, fallback) { return this.precos[this.IDS[k]] || fallback; },
+    init: function () {
+      if (!this.nativa()) return;
+      var CP = window.CdvPurchase, st = CP.store, P = CP.Platform.GOOGLE_PLAY, self = this;
+      st.register([{ id: this.IDS.full, type: CP.ProductType.NON_CONSUMABLE, platform: P }]
+        .concat(["p20", "p70", "p190"].map(function (k) { return { id: self.IDS[k], type: CP.ProductType.CONSUMABLE, platform: P }; })));
+      var w = st.when();
+      w.approved(function (tx) { self.entregar(tx); tx.finish(); });          // finish = confirma para o Google (senão ele estorna em 3 dias)
+      if (w.pending) w.pending(function (tx) { Bus.emit("loja:pendente", { id: (tx.products[0] || {}).id }); });
+      w.productUpdated(function () { self.lerPrecos(); });
+      w.receiptUpdated(function () { if (st.owned(self.IDS.full) && !Monetization.isFullGameUnlocked()) Monetization.unlockFull("googleplay"); });
+      st.error(function (e) { if (e && e.code !== CP.ErrorCode.PAYMENT_CANCELLED) toast("A loja respondeu: " + (e.message || "erro") + ". Tente de novo mais tarde."); });
+      st.initialize([P]).then(function () { self.pronta = true; self.lerPrecos(); });
+    },
+    lerPrecos: function () {
+      var st = window.CdvPurchase.store, self = this;
+      Object.keys(this.IDS).forEach(function (k) { var pr = st.get(self.IDS[k]); if (pr && pr.pricing) self.precos[self.IDS[k]] = pr.pricing.price; });
+      Bus.emit("loja:pronta", { precos: this.precos });
+    },
+    // entrega o que foi pago; o id da transação evita dar diamantes duas vezes
+    entregar: function (tx) {
+      var feitas = S.txs || (S.txs = []);
+      if (tx.transactionId && feitas.indexOf(tx.transactionId) >= 0) return;
+      (tx.products || []).forEach(function (p) {
+        if (p.id === Loja.IDS.full) Monetization.unlockFull("googleplay");
+        else if (Loja.GEMS[p.id]) { S.gems = (S.gems || 0) + Loja.GEMS[p.id]; toast("💎 " + Loja.GEMS[p.id] + " diamantes adicionados. Obrigado!"); }
+        Bus.emit("loja:compra", { id: p.id });
+      });
+      if (tx.transactionId) { feitas.push(tx.transactionId); if (feitas.length > 200) feitas.shift(); }
+      save(); renderAll();
+    },
+    comprar: function (k) {
+      if (!this.nativa()) return false;                                     // navegador: quem chamou faz a demonstração
+      var pr = this.pronta && window.CdvPurchase.store.get(this.IDS[k]), of = pr && pr.getOffer();
+      if (!of) { toast("A loja ainda está carregando. Verifique a internet e tente de novo."); return true; }
+      of.order();
+      return true;
+    },
+    restaurar: function () {
+      if (!this.nativa()) return false;
+      toast("Procurando compras nesta conta Google...");
+      window.CdvPurchase.store.restorePurchases().then(function () {
+        if (!Monetization.isFullGameUnlocked()) toast("Nenhuma compra do jogo completo nesta conta Google.");
+      });
+      return true;
+    }
+  };
+  document.addEventListener("deviceready", function () { Loja.init(); }, false);
+  Bus.on("loja:pendente", function () { toast("⏳ Pagamento em análise. Assim que o Google confirmar, o item chega sozinho."); });
+  Bus.on("loja:compra", function (d) { if (d.id === Loja.IDS.full) { SFX.compra(); sparkle(16); toast("🎉 Jogo completo liberado! Obrigado."); } else SFX.compra(); });
+  Bus.on("loja:pronta", function () { renderAll(); });
+
   function askUnlock(feature) { ParentalGate.require("Este conteúdo faz parte do jogo completo.", function () { Paywall.open(feature); }); }
 
   /* ---------- lancheira: arrastar comidinha até a boca da Capi ---------- */
@@ -2578,10 +2639,16 @@ button.stk { cursor: pointer; font: inherit; }
       return '<div class="item"><div class="thumb">' + l.e + '</div><div class="name">' + l.n + '</div><div class="meta">' + l.d + '</div>' + btn + '</div>';
     }).join("");
     $("#packShop").innerHTML = PACKS.map(function (p) {
-      return '<div class="item"><div class="name">💎 ' + (p.g + p.bonus) + ' diamantes ' + (p.tag ? '<span class="tagline">' + p.tag + '</span>' : "") + '</div><div class="meta">' + (p.bonus ? p.g + " + " + p.bonus + " de bônus · " : "") + p.price + ' (preço sugerido)</div><button class="btn" data-pack="' + p.k + '">Comprar (demonstração)</button></div>';
+      return '<div class="item"><div class="name">💎 ' + (p.g + p.bonus) + ' diamantes ' + (p.tag ? '<span class="tagline">' + p.tag + '</span>' : "") + '</div><div class="meta">' + (p.bonus ? p.g + " + " + p.bonus + " de bônus · " : "") + (Loja.nativa() ? Loja.preco(p.k, p.price) + '</div><button class="btn" data-pack="' + p.k + '">Comprar</button></div>'
+        : p.price + ' (preço sugerido)</div><button class="btn" data-pack="' + p.k + '">Comprar (demonstração)</button></div>');
     }).join("");
-    $("#fullPrice").textContent = Monetization.PRICE_FULL; $("#fullBtn").textContent = Monetization.isFullGameUnlocked() ? "Jogo completo liberado ✓" : "Desbloquear jogo completo (demonstração)";
-    $("#plusBtn").textContent = S.plus ? "Capi Plus ativo ✓ (toque para desativar)" : "Ativar Capi Plus (demonstração)";
+    var nat = Loja.nativa();
+    $("#fullPrice").textContent = nat ? Loja.preco("full", Monetization.PRICE_FULL) : Monetization.PRICE_FULL;
+    $("#fullBtn").textContent = Monetization.isFullGameUnlocked() ? "Jogo completo liberado ✓" : nat ? "Comprar jogo completo" : "Desbloquear jogo completo (demonstração)";
+    $("#plusBtn").textContent = nat ? "Em breve" : S.plus ? "Capi Plus ativo ✓ (toque para desativar)" : "Ativar Capi Plus (demonstração)";
+    $("#plusBtn").disabled = nat;
+    $("#shopNote").innerHTML = nat ? "Pagamentos feitos com segurança pela <b>Google Play</b>. Compras só acontecem aqui, na área dos pais. Trocou de celular? Use <b>Restaurar compra</b> no jogo completo."
+      : "<b>Demonstração:</b> nenhuma cobrança é feita nesta versão. Na versão das lojas, o pagamento passa pela Google Play / App Store. Compras só acontecem aqui, na área dos pais.";
     $("#skinShop").innerHTML = SKINS.filter(function (s) { return !s.ev || eventLive(s.ev) || (S.skins || []).indexOf(s.k) >= 0; }).map(function (s) {
       var own = S.skins.indexOf(s.k) >= 0, on = S.worn.indexOf(s.k) >= 0;
       var btn = own ? '<button class="btn ' + (on ? "ghost" : "alt") + '" data-wear="' + s.k + '">' + (on ? "Tirar" : "Vestir") + '</button>'
@@ -3392,8 +3459,8 @@ button.stk { cursor: pointer; font: inherit; }
     if (t.dataset.buyfur) { var fk = t.dataset.buyfur; if (spendGems(FURS[fk].p)) { S.furs.push(fk); S.fur = fk; SFX.compra(); toast("Nova pelagem: " + FURS[fk].n + "!"); save(); renderAll(); showTab("jogar"); setFace("festa", 2600); lookAtKid(3000); sparkle(16); } return; }
     if (t.dataset.usefur) { S.fur = t.dataset.usefur; SFX.tap(); save(); renderAll(); return; }
     if (t.dataset.buylux) { var L = LUX.filter(function (x) { return x.k === t.dataset.buylux; })[0]; if (spendGems(L.p)) { S.skins.push(L.k); S.worn.push(L.k); SFX.compra(); toast("O Capi ganhou: " + L.n + "!"); save(); renderAll(); showTab("jogar"); setFace("festa", 2600); lookAtKid(3000); sparkle(14); } return; }
-    if (t.dataset.pack) { var PK = PACKS.filter(function (x) { return x.k === t.dataset.pack; })[0]; S.gems = (S.gems || 0) + PK.g + PK.bonus; SFX.compra(); save(); renderAll(); return toast("💎 " + (PK.g + PK.bonus) + " diamantes adicionados (demonstração, sem cobrança)."); }
-    if (t.id === "plusBtn") { S.plus = !S.plus; if (S.plus) { S.gems = (S.gems || 0) + 30; if (S.furs.indexOf("aurora") < 0) S.furs.push("aurora"); } SFX.compra(); save(); renderAll(); return toast(S.plus ? "⭐ Capi Plus ativo (demonstração). +30 diamantes e pelagem Aurora!" : "Capi Plus desativado."); }
+    if (t.dataset.pack) { if (Loja.comprar(t.dataset.pack)) return; var PK = PACKS.filter(function (x) { return x.k === t.dataset.pack; })[0]; S.gems = (S.gems || 0) + PK.g + PK.bonus; SFX.compra(); save(); renderAll(); return toast("💎 " + (PK.g + PK.bonus) + " diamantes adicionados (demonstração, sem cobrança)."); }
+    if (t.id === "plusBtn") { if (Loja.nativa()) return; S.plus = !S.plus; if (S.plus) { S.gems = (S.gems || 0) + 30; if (S.furs.indexOf("aurora") < 0) S.furs.push("aurora"); } SFX.compra(); save(); renderAll(); return toast(S.plus ? "⭐ Capi Plus ativo (demonstração). +30 diamantes e pelagem Aurora!" : "Capi Plus desativado."); }
     if (t.dataset.buyfood) { var f = FOODS.filter(function (x) { return x.k === t.dataset.buyfood; })[0]; if (spend(f.p)) { S.foods[f.k] = (S.foods[f.k] || 0) + 1; SFX.compra(); toast(f.n + " guardada na despensa."); save(); renderAll(); } return; }
     if (t.id === "friendAdd" && !Monetization.isUnlocked("friends:add")) return askUnlock("friends:add");
     if (t.id === "friendAdd") {
@@ -3478,7 +3545,7 @@ button.stk { cursor: pointer; font: inherit; }
 
   try { loadSprites(); setView(view, facing); } catch (e) {}
   setView("side");
-  window.capiDebug = { voice: Voice, voiceData: function () { return { FRUTAS: FRUTAS, CORES: CORES, FORMAS: FORMAS.map(function (f) { return f[0]; }), SILABAS: SILABAS, INGLES: INGLES, ELOGIOS: ELOGIOS, TENTE: TENTE, STK: STK, BIOMES: BIOMES, ACTIONS: ACTIONS, STAGES: STAGES, FOODS: FOODS, CHORES: CHORE_PRESETS, GIFT: GIFT }; }, quiet: function (on) { quietIdle = !!on; }, lesson: function () { return lesson; }, tune: CAPI_TUNING, player: Player, fsm: CapiFSM, bus: Bus, mon: Monetization, cosm: CosmeticManager, fx: FX, npcs: NPCS, gate: ParentalGate, event: function (k) { window.__forceEvent = k; renderAll(); }, mis: function () { return missions(); }, deco: function (l) { S.deco = l.slice(); S.decoOn = l.slice(); applyDeco(); }, tripNow: function () { if (S.trip) S.trip.end = Date.now() - 1; checkTrip(); }, mundo: function (k) { mundoSub = k; showTab('mundo'); }, grow: function (v) { S.gp += v; renderAll(); }, state: function () { return S; }, view: setView, walk: walkTo, face: setFace, weather: function (k) { S.weather = { k: k, until: Date.now() + 600000 }; applySky(); refreshFace(); } };
+  window.capiDebug = { voice: Voice, voiceData: function () { return { FRUTAS: FRUTAS, CORES: CORES, FORMAS: FORMAS.map(function (f) { return f[0]; }), SILABAS: SILABAS, INGLES: INGLES, ELOGIOS: ELOGIOS, TENTE: TENTE, STK: STK, BIOMES: BIOMES, ACTIONS: ACTIONS, STAGES: STAGES, FOODS: FOODS, CHORES: CHORE_PRESETS, GIFT: GIFT }; }, quiet: function (on) { quietIdle = !!on; }, lesson: function () { return lesson; }, tune: CAPI_TUNING, player: Player, fsm: CapiFSM, bus: Bus, mon: Monetization, cosm: CosmeticManager, fx: FX, npcs: NPCS, gate: ParentalGate, loja: Loja, event: function (k) { window.__forceEvent = k; renderAll(); }, mis: function () { return missions(); }, deco: function (l) { S.deco = l.slice(); S.decoOn = l.slice(); applyDeco(); }, tripNow: function () { if (S.trip) S.trip.end = Date.now() - 1; checkTrip(); }, mundo: function (k) { mundoSub = k; showTab('mundo'); }, grow: function (v) { S.gp += v; renderAll(); }, state: function () { return S; }, view: setView, walk: walkTo, face: setFace, weather: function (k) { S.weather = { k: k, until: Date.now() + 600000 }; applySky(); refreshFace(); } };
   load(); if (+S.vPitch === 1.6) { S.vPitch = 1.15; S.vRate = 0.95; }
   chooseVoice(); newGate(); applyTime(); renderActions(); renderAll(); renderMood(); setParent(false); bubbleT = setTimeout(hideBubble, 5000);
   Player.init(); requestAnimationFrame(rigLoop); FoodTray.render();
