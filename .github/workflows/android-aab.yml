@@ -21,6 +21,25 @@ jobs:
       - run: npx cap add android
       - run: npx capacitor-assets generate --android
       - run: npx cap sync android
+      - name: Tamanho das letras fixo (fonte grande do celular nao estoura a tela)
+        run: |
+          F=$(find android/app/src/main/java -name MainActivity.java)
+          PKG=$(grep -m1 '^package' "$F")
+          cat > "$F" <<JAVA
+          $PKG
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  try { getBridge().getWebView().getSettings().setTextZoom(100); } catch (Exception e) { }
+              }
+          }
+          JAVA
+          cat "$F"
       - name: Remover permissao de ID de publicidade
         run: |
           M=android/app/src/main/AndroidManifest.xml
