@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><script>window.CAPI_FEATURES={"natal": false, "idiomas": false, "genero": false, "roupasNovas": false};</script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://lwgnsgjswkiftwklpinf.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><script>window.CAPI_FEATURES={"natal": true, "idiomas": true, "genero": true, "roupasNovas": true};</script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Mundo do Capi</title>
 <style>@font-face{font-family:"Baloo 2";font-weight:600;font-display:swap;src:url(fonts/baloo-2-latin-600-normal.woff2) format("woff2")}@font-face{font-family:"Baloo 2";font-weight:700;font-display:swap;src:url(fonts/baloo-2-latin-700-normal.woff2) format("woff2")}@font-face{font-family:"Baloo 2";font-weight:800;font-display:swap;src:url(fonts/baloo-2-latin-800-normal.woff2) format("woff2")}@font-face{font-family:"Nunito";font-weight:600;font-display:swap;src:url(fonts/nunito-latin-600-normal.woff2) format("woff2")}@font-face{font-family:"Nunito";font-weight:700;font-display:swap;src:url(fonts/nunito-latin-700-normal.woff2) format("woff2")}@font-face{font-family:"Nunito";font-weight:800;font-display:swap;src:url(fonts/nunito-latin-800-normal.woff2) format("woff2")}</style>
 <style>
@@ -471,6 +471,7 @@ button.stk { cursor: pointer; font: inherit; }
 .passos { display: grid; gap: 6px; margin: 4px 0 10px; padding: 0; list-style: none; counter-reset: p; }
 .passos li { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; line-height: 1.35; }
 .passos li::before { counter-increment: p; content: counter(p); flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--pink, #EA3C8C); color: #fff; font-weight: 800; font-size: .8rem; display: grid; place-items: center; }
+.stage .bubble { position: relative; z-index: 6; }
 .ajuda-btn { position: absolute; right: 10px; top: 64px; z-index: 5; width: 40px; height: 40px; border: 0; border-radius: 50%; font-size: 1.15rem; font-weight: 800;
   background: rgba(255,255,255,.92); color: #2F93C9; box-shadow: 0 3px 0 #BCD6DE, 0 5px 12px rgba(30,51,64,.18); }
 .stage.asking .ajuda-btn { display: none; }
@@ -1081,6 +1082,7 @@ button.stk { cursor: pointer; font: inherit; }
       </div>
       <h3>Recomeçar</h3>
       <button class="btn ghost" id="resetBtn">Apagar o progresso do Capi</button>
+      <p class="meta" style="margin:-6px 0 0">Apaga o jogo deste aparelho e também o código e os amigos guardados no nosso servidor.</p>
       <button class="btn ghost" id="lockBtn">Sair da área dos pais</button>
     </div>
   </section>
@@ -1803,7 +1805,7 @@ button.stk { cursor: pointer; font: inherit; }
     clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 2800);
   }
   // Balão de fala: aparece só quando a Capi tem algo a dizer e some sozinho (CHAT.bubbleMs).
-  var CHAT = { bubbleMs: 3800, moodEveryMs: 90000, petSpeakEvery: 3 };   // ajuste fino do "quanto a Capi fala"
+  var CHAT = { bubbleMs: 3800, bubbleAposLicaoMs: 4500, moodEveryMs: 90000, petSpeakEvery: 3 };   // ajuste fino do "quanto a Capi fala"
   function hideBubble() { $("#bubble").classList.add("off"); }
   function say(msg, keep) {
     var b = $("#bubble"); b.textContent = msg; b.classList.remove("off");
@@ -2336,9 +2338,27 @@ button.stk { cursor: pointer; font: inherit; }
   };
   Bus.on("mon:changed", function () { renderAll(); if (!$("#tab-mundo").hidden) renderMundo(); if (typeof renderFriends === "function") renderFriends(); });
 
+  /* ---------- Desafio para adultos (portão dos pais) ----------
+     Conta de 2 dígitos × 1 dígito: difícil para 3–8 anos, fácil para adultos.
+     Após GATE_TUNING.erros tentativas erradas, bloqueia por GATE_TUNING.bloqueioSeg. */
+  var GATE_TUNING = { minA: 12, maxA: 19, minB: 3, maxB: 9, erros: 3, bloqueioSeg: 30 };
+  var Desafio = {
+    falhas: 0, ate: 0,
+    novo: function () { var T = GATE_TUNING; return { a: T.minA + Math.floor(Math.random() * (T.maxA - T.minA + 1)), b: T.minB + Math.floor(Math.random() * (T.maxB - T.minB + 1)) }; },
+    bloqueado: function () { return Date.now() < this.ate ? Math.ceil((this.ate - Date.now()) / 1000) : 0; },
+    tentar: function (q, valor) {
+      var s = this.bloqueado();
+      if (s) { toast("Muitas tentativas. Espere " + s + " segundos."); return false; }
+      if (String(valor).trim() !== "" && +valor === q.a * q.b) { this.falhas = 0; Bus.emit("gate:ok"); return true; }
+      this.falhas++; Bus.emit("gate:erro", this.falhas);
+      if (this.falhas >= GATE_TUNING.erros) { this.falhas = 0; this.ate = Date.now() + GATE_TUNING.bloqueioSeg * 1000; toast("Muitas tentativas. Espere " + GATE_TUNING.bloqueioSeg + " segundos."); }
+      else toast("Conta errada. Peça ajuda para um adulto.");
+      return false;
+    }
+  };
   var ParentalGate = {
     require: function (why, onPass) {
-      var a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4);
+      var q = Desafio.novo(), a = q.a, b = q.b;
       var bg = document.createElement("div"); bg.className = "pg-bg"; bg.setAttribute("role", "dialog"); bg.setAttribute("aria-modal", "true");
       bg.innerHTML = '<div class="pg-card"><b>Só para adultos 👨‍👩‍👧</b><p>' + esc(why) + '</p><p>Para continuar, resolva:</p>' +
         '<div class="field" style="align-items:center;justify-content:center"><strong class="pg-q">' + a + ' × ' + b + '</strong><input class="pg-a" inputmode="numeric" maxlength="3" aria-label="Resposta"></div>' +
@@ -2350,8 +2370,8 @@ button.stk { cursor: pointer; font: inherit; }
         e.stopPropagation();
         if (e.target === bg || e.target.classList.contains("pg-no")) return close();
         if (e.target.classList.contains("pg-ok")) {
-          if (+inp.value === a * b) { close(); onPass(); }
-          else { inp.value = ""; SFX.erro(); toast("Conta errada. Peça ajuda para um adulto."); }
+          if (Desafio.tentar(q, inp.value)) { close(); onPass(); }
+          else { q = Desafio.novo(); bg.querySelector(".pg-q").textContent = q.a + " × " + q.b; inp.value = ""; SFX.erro(); }
         }
       });
     }
@@ -3213,7 +3233,8 @@ button.stk { cursor: pointer; font: inherit; }
     clearTimeout(lookT); walkTo(0, 0, function () { if (lesson) setView("front"); });
     speak(lesson.say);
   }
-  function closeLesson() { lesson = null; lookAtKid(1800); $("#lesson").hidden = true; $("#actions").hidden = false; document.querySelector(".stage").classList.remove("asking"); renderMood(); }
+  function closeLesson() { lesson = null; lookAtKid(1800); clearTimeout(bubbleT); bubbleT = setTimeout(hideBubble, CHAT.bubbleAposLicaoMs);   // o balão da lição não fica preso na tela
+    $("#lesson").hidden = true; $("#actions").hidden = false; document.querySelector(".stage").classList.remove("asking"); renderMood(); }
 
   function answer(i, btn) {
     if (!lesson) return;
@@ -4135,7 +4156,7 @@ button.stk { cursor: pointer; font: inherit; }
     var pt = document.querySelector('[data-tab="pais"]'); pt.innerHTML = "Pais" + (S.inbox.length ? '<span class="dot" aria-label="pedido novo"></span>' : "");
   }
   var gate = { a: 0, b: 0 };
-  function newGate() { gate.a = 4 + Math.floor(Math.random() * 6); gate.b = 4 + Math.floor(Math.random() * 6); $("#gateQ").textContent = gate.a + " × " + gate.b; $("#gateA").value = ""; }
+  function newGate() { var q = Desafio.novo(); gate.a = q.a; gate.b = q.b; $("#gateQ").textContent = gate.a + " × " + gate.b; $("#gateA").value = ""; }
   function renderReport() {
     var R = $("#report"); if (!R) return;
     each(document.querySelectorAll("#agePick button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.age === (S.kidAge || "5-6"))); });
@@ -4236,8 +4257,8 @@ button.stk { cursor: pointer; font: inherit; }
       return rpc("capi_unfriend", { p_secret: S.secret, p_code: t.dataset.unfriend }).then(syncAll).catch(function () { toast("Sem conexão."); });
     }
     if (t.id === "gateGo") {
-      if (+$("#gateA").value === gate.a * gate.b) return setParent(true);
-      toast("Conta errada. Tente de novo."); return newGate();
+      if (Desafio.tentar(gate, $("#gateA").value)) return setParent(true);
+      return newGate();
     }
     if (t.dataset.ok || t.dataset.no) {
       var acc = !!t.dataset.ok, rid = +(t.dataset.ok || t.dataset.no);
@@ -4247,7 +4268,9 @@ button.stk { cursor: pointer; font: inherit; }
     }
     if (t.id === "resetBtn") {
       if (!t.dataset.sure) { t.dataset.sure = "1"; t.textContent = "Toque de novo para apagar tudo"; return; }
-      var mute = S.mute; S = fresh(); S.mute = mute; save(); connect();
+      var mute = S.mute, velho = S.secret;
+      rpc("capi_delete_me", { p_secret: velho }).catch(function () {});   // apaga também os dados dos amigos no servidor
+      S = fresh(); S.mute = mute; save(); connect();
       delete t.dataset.sure; t.textContent = "Apagar o progresso do Capi";
       setParent(false); renderAll(); renderMood(); return showTab("jogar");
     }
